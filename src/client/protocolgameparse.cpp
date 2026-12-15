@@ -4161,15 +4161,26 @@ ItemPtr ProtocolGame::getItem(const InputMessagePtr& msg, int id)
 
     if (g_game.getFeature(Otc::GameThingPodium)) {
         if (item->isPodium()) {
+            // BoverOT: guarda o bicho/roupa do podio para desenhar em cima dele (antes era lido e descartado)
+            Outfit podiumOutfit;
+            bool hasPodiumOutfit = false;
             const uint16_t looktype = msg->getU16();
             if (looktype != 0) {
-                msg->getU8(); // lookHead
-                msg->getU8(); // lookBody
-                msg->getU8(); // lookLegs
-                msg->getU8(); // lookFeet
-                msg->getU8(); // lookAddons
+                podiumOutfit.setCategory(ThingCategoryCreature);
+                podiumOutfit.setId(looktype);
+                podiumOutfit.setHead(msg->getU8());
+                podiumOutfit.setBody(msg->getU8());
+                podiumOutfit.setLegs(msg->getU8());
+                podiumOutfit.setFeet(msg->getU8());
+                podiumOutfit.setAddons(msg->getU8());
+                hasPodiumOutfit = g_things.isValidDatId(looktype, ThingCategoryCreature);
             } else if (g_game.getFeature(Otc::GameThingPodiumItemType)) {
-                msg->getU16(); // LookTypeEx
+                const uint16_t lookTypeEx = msg->getU16();
+                if (lookTypeEx != 0 && g_things.isValidDatId(lookTypeEx, ThingCategoryItem)) {
+                    podiumOutfit.setCategory(ThingCategoryItem);
+                    podiumOutfit.setAuxId(lookTypeEx);
+                    hasPodiumOutfit = true;
+                }
             }
 
             const uint16_t lookmount = msg->getU16();
@@ -4178,10 +4189,13 @@ ItemPtr ProtocolGame::getItem(const InputMessagePtr& msg, int id)
                 msg->getU8(); // lookBody
                 msg->getU8(); // lookLegs
                 msg->getU8(); // lookFeet
+                if (hasPodiumOutfit && podiumOutfit.getCategory() == ThingCategoryCreature)
+                    podiumOutfit.setMount(lookmount);
             }
 
-            msg->getU8(); // direction
-            msg->getU8(); // visible (bool)
+            const uint8_t direction = msg->getU8();
+            const bool podiumVisible = msg->getU8() != 0;
+            item->setPodium(hasPodiumOutfit, podiumOutfit, static_cast<Otc::Direction>(direction > 3 ? 2 : direction), podiumVisible);
         }
     }
 

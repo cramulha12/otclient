@@ -23,6 +23,7 @@
 #pragma once
 
 #include "thing.h"
+#include "outfit.h"
 #include "framework/core/declarations.h"
 
 enum ItemAttr : uint8_t
@@ -73,6 +74,9 @@ enum ItemAttr : uint8_t
 class Item final : public Thing
 {
 public:
+    // BoverOT: bicho/roupa exibido em cima de um podio (podium of tenacity/vigour/renown)
+    void setPodium(bool hasOutfit, const Outfit& outfit, Otc::Direction direction, bool podiumVisible);
+
     static ItemPtr create(int id);
 
     void draw(const Point& dest, bool drawThings = true, LightView* lightView = nullptr) override;
@@ -161,6 +165,9 @@ public:
 #endif
 
 private:
+    CreaturePtr m_podiumCreature;
+    bool m_podiumHidden{ false };
+
     ThingType* getThingType() const override;
 
     void internalDraw(int animationPhase, const Point& dest, const Color& color, bool drawThings, bool replaceColorShader, LightView* lightView = nullptr);

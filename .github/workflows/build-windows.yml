@@ -59,14 +59,15 @@ jobs:
 
         with:
           repository: ${{ github.event_name == 'push' && github.repository || (github.event.pull_request.head.repo.fork && github.repository || github.event.pull_request.head.repo.full_name) }}
-          ref: ${{ github.event_name == 'push' && github.ref || (github.event.pull_request.head.repo.fork && github.event.pull_request.base.ref || github.event.pull_request.head.ref) }}
+          ref: ${{ github.event_name == 'push' && github.ref || github.event.pull_request.head.sha }} # BoverOT: compila o ramo com a correcao (o fork caia no ramo de destino)
           fetch-depth: 0
       - name: Get vcpkg commit ID
         id: vcpkg-step
         shell: pwsh
         run: |
           $json = Get-Content vcpkg.json -Raw | ConvertFrom-Json
-          $commit = $json.'builtin-baseline'
+          # BoverOT: a ferramenta vcpkg da 4.0 baixa um msys2 que saiu dos espelhos; usa a da 4.2 (as versoes seguem o baseline do vcpkg.json)
+          $commit = '9eec002df1cd109f8f104cd966a763daf9751489'
           echo "vcpkgGitCommitId=$commit" >> $env:GITHUB_OUTPUT
 
       - name: Compute vcpkg.json hash

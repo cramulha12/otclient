@@ -66,7 +66,8 @@ jobs:
         shell: pwsh
         run: |
           $json = Get-Content vcpkg.json -Raw | ConvertFrom-Json
-          $commit = $json.'builtin-baseline'
+          # BoverOT: a ferramenta vcpkg da 4.0 baixa um msys2 que saiu dos espelhos; usa a da 4.2 (as versoes seguem o baseline do vcpkg.json)
+          $commit = '9eec002df1cd109f8f104cd966a763daf9751489'
           echo "vcpkgGitCommitId=$commit" >> $env:GITHUB_OUTPUT
 
       - name: Compute vcpkg.json hash

@@ -21,6 +21,7 @@
  */
 
 #include "item.h"
+#include "creature.h"
 
 #include "animator.h"
 #include "game.h"
@@ -55,12 +56,31 @@ void Item::draw(const Point& dest, const bool drawThings, LightView* lightView)
     // determine animation phase
     const int animationPhase = calculateAnimationPhase();
 
-    internalDraw(animationPhase, dest, m_color, drawThings, false, lightView);
+    if (!m_podiumHidden) {
+        internalDraw(animationPhase, dest, m_color, drawThings, false, lightView);
 
-    if (isMarked())
-        internalDraw(animationPhase, dest, getMarkedColor(), drawThings, true);
-    else if (isHighlighted())
-        internalDraw(animationPhase, dest, getHighlightColor(), drawThings, true);
+        if (isMarked())
+            internalDraw(animationPhase, dest, getMarkedColor(), drawThings, true);
+        else if (isHighlighted())
+            internalDraw(animationPhase, dest, getHighlightColor(), drawThings, true);
+    }
+
+    // BoverOT: desenha o bicho do podio em cima dele, subindo a altura do proprio podio
+    if (m_podiumCreature && drawThings)
+        m_podiumCreature->draw(dest - (m_podiumHidden ? 0 : getElevation()) * g_drawPool.getScaleFactor(), true, lightView);
+}
+
+void Item::setPodium(const bool hasOutfit, const Outfit& outfit, const Otc::Direction direction, const bool podiumVisible)
+{
+    m_podiumHidden = !podiumVisible && hasOutfit;
+    if (!hasOutfit) {
+        m_podiumCreature = nullptr;
+        return;
+    }
+    if (!m_podiumCreature)
+        m_podiumCreature = std::make_shared<Creature>();
+    m_podiumCreature->setOutfit(outfit, false);
+    m_podiumCreature->setDirection(direction);
 }
 
 void Item::internalDraw(const int animationPhase, const Point& dest, const Color& color, const bool drawThings, const bool replaceColorShader, LightView* lightView)

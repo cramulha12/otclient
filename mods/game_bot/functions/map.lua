@@ -231,8 +231,8 @@ context.autoWalk = function(destination, maxDist, params)
   if not path then
     return false
   end
-  -- autowalk without prewalk animation
-  g_game.autoWalk(path, {x=0,y=0,z=0})
+  -- BoverOT 20/12/2026: com a posicao real do boneco o 1o passo anda na hora (preWalk), sem esperar o servidor
+  g_game.autoWalk(path, context.player:getPosition())
   return true
 end
 

@@ -449,6 +449,8 @@ void Application::registerLuaFunctions()
     g_lua.bindSingletonFunction("g_window", "isMaximized", &PlatformWindow::isMaximized, &g_window);
     g_lua.bindSingletonFunction("g_window", "hasFocus", &PlatformWindow::hasFocus, &g_window);
     g_lua.bindSingletonFunction("g_window", "getDisplayDensity", &PlatformWindow::getDisplayDensity, &g_window);
+    g_lua.bindSingletonFunction("g_window", "getTouchZoom", &PlatformWindow::getTouchZoom, &g_window);
+    g_lua.bindSingletonFunction("g_window", "setTouchZoom", &PlatformWindow::setTouchZoom, &g_window);
     g_lua.bindSingletonFunction("g_window", "setKeyDelay", &PlatformWindow::setKeyDelay, &g_window);
 
     // Input

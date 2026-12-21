@@ -48,6 +48,7 @@ class AndroidWindow : public PlatformWindow
         KEY_DOWN,
         KEY_UP,
         TEXTINPUT,
+        TOUCH_CANCEL,
         EVENT_UNDEFINED
     };
 
@@ -89,6 +90,11 @@ class AndroidWindow : public PlatformWindow
     void onNativeTouch(int actionType,
                        uint32_t pointerIndex,
                        GameActivityMotionEvent* motionEvent);
+
+    void handleMotionEvent(GameActivityMotionEvent* motionEvent);
+    void beginPinch(GameActivityMotionEvent* motionEvent);
+    void updatePinch(GameActivityMotionEvent* motionEvent);
+    void processTouchCancel();
 
     void processKeyDownOrUp();
     void processTextInput();
@@ -149,6 +155,18 @@ private:
 
     ticks_t m_lastPress = 0;
     bool m_isDragging = false;
+
+    // The finger that acts as the mouse; the others are only used to pinch.
+    static constexpr int NO_POINTER = -1;
+    int m_primaryPointer = NO_POINTER;
+    ticks_t m_primaryDownTime = 0;
+
+    enum class PinchState { NONE, ACTIVE, WAITING_RELEASE };
+    PinchState m_pinchState{ PinchState::NONE };
+    float m_pinchStartDistance = 1.f;
+    float m_pinchStartZoom = 1.f;
+    float m_pinchAnchorX = 0.f;
+    float m_pinchAnchorY = 0.f;
 
     float m_baseDisplayDensity{ DEFAULT_DISPLAY_DENSITY };
     bool m_hasBaseDisplayDensity{ false };

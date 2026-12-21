@@ -214,6 +214,9 @@ void AndroidWindow::poll() {
             case TOUCH_UP:
                 processFingerDownAndUp();
                 break;
+            case TOUCH_CANCEL:
+                processTouchCancel();
+                break;
             case TOUCH_MOTION:
                 processFingerMotion();
             case KEY_DOWN:
@@ -408,6 +411,11 @@ void AndroidWindow::onNativeTouch(int actionType,
     float x = GameActivityPointerAxes_getX(&motionEvent->pointers[pointerIndex]);
     float y = GameActivityPointerAxes_getY(&motionEvent->pointers[pointerIndex]);
 
+    // screen position -> position in the unmagnified frame
+    const float zoom = m_touchZoom;
+    x = x / zoom + m_touchZoomX * m_size.width();
+    y = y / zoom + m_touchZoomY * m_size.height();
+
     EventType type = NativeEvent::getEventTypeFromInt(actionType);
 
     m_events.push(NativeEvent(type, x, y));
@@ -517,6 +525,131 @@ void AndroidWindow::updateDisplayDensityFromSystem(float screenDensity) {
     }
 }
 
+void AndroidWindow::beginPinch(GameActivityMotionEvent* motionEvent) {
+    const auto& a = motionEvent->pointers[0];
+    const auto& b = motionEvent->pointers[1];
+    const float ax = GameActivityPointerAxes_getX(&a), ay = GameActivityPointerAxes_getY(&a);
+    const float bx = GameActivityPointerAxes_getX(&b), by = GameActivityPointerAxes_getY(&b);
+
+    m_pinchState = PinchState::ACTIVE;
+    m_pinchStartDistance = std::max(1.f, std::hypot(ax - bx, ay - by));
+    m_pinchStartZoom = m_touchZoom;
+
+    // point of the frame under the fingers; it stays under them during the whole gesture
+    const float width = std::max(1, m_size.width()), height = std::max(1, m_size.height());
+    m_pinchAnchorX = m_touchZoomX + (ax + bx) / 2.f / width / m_pinchStartZoom;
+    m_pinchAnchorY = m_touchZoomY + (ay + by) / 2.f / height / m_pinchStartZoom;
+}
+
+void AndroidWindow::updatePinch(GameActivityMotionEvent* motionEvent) {
+    const auto& a = motionEvent->pointers[0];
+    const auto& b = motionEvent->pointers[1];
+    const float ax = GameActivityPointerAxes_getX(&a), ay = GameActivityPointerAxes_getY(&a);
+    const float bx = GameActivityPointerAxes_getX(&b), by = GameActivityPointerAxes_getY(&b);
+
+    float zoom = m_pinchStartZoom * std::hypot(ax - bx, ay - by) / m_pinchStartDistance;
+    zoom = zoom < 1.08f ? 1.f : std::min(zoom, MAX_TOUCH_ZOOM); // easy to get back to the normal size
+
+    const float width = std::max(1, m_size.width()), height = std::max(1, m_size.height());
+    setTouchZoom(zoom, m_pinchAnchorX - (ax + bx) / 2.f / width / zoom,
+                 m_pinchAnchorY - (ay + by) / 2.f / height / zoom);
+}
+
+// Releases the pressed widget outside of the screen, so nothing is clicked or dropped.
+void AndroidWindow::processTouchCancel() {
+    m_isDragging = false;
+    g_dispatcher.addEvent([this] { m_mouseButtonStates &= ~(1 << Fw::MouseLeftButton); });
+
+    m_inputEvent.reset();
+    m_inputEvent.type = Fw::MouseReleaseInputEvent;
+    m_inputEvent.mouseButton = Fw::MouseLeftButton;
+    m_inputEvent.mouseMoved = Point();
+    m_inputEvent.mousePos = Point(-1, -1);
+
+    if (m_onInputEvent)
+        m_onInputEvent(m_inputEvent);
+}
+
+void AndroidWindow::handleMotionEvent(GameActivityMotionEvent* motionEvent) {
+    // a second finger only starts a pinch if it lands right after the first one,
+    // otherwise walking with the joystick while touching the screen would zoom
+    static constexpr ticks_t PINCH_WINDOW = 500;
+
+    const int actionMasked = motionEvent->action & AMOTION_EVENT_ACTION_MASK;
+    const uint32_t actionIndex = (motionEvent->action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
+            >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+
+    const auto press = [&](const uint32_t index) {
+        m_primaryPointer = motionEvent->pointers[index].id;
+        m_primaryDownTime = stdext::millis();
+        onNativeTouch(AMOTION_EVENT_ACTION_DOWN, index, motionEvent);
+    };
+
+    const auto cancelPrimary = [&] {
+        if (m_primaryPointer == NO_POINTER)
+            return;
+        m_primaryPointer = NO_POINTER;
+        m_events.push(NativeEvent(TOUCH_CANCEL, 0.f, 0.f));
+    };
+
+    switch (actionMasked) {
+        case AMOTION_EVENT_ACTION_DOWN:
+            cancelPrimary();
+            m_pinchState = PinchState::NONE;
+            press(0);
+            break;
+
+        case AMOTION_EVENT_ACTION_POINTER_DOWN:
+            if (m_pinchState == PinchState::ACTIVE || motionEvent->pointerCount < 2)
+                break;
+
+            if (m_pinchState == PinchState::WAITING_RELEASE) {
+                if (motionEvent->pointerCount == 2)
+                    beginPinch(motionEvent);
+            } else if (m_primaryPointer == NO_POINTER) {
+                press(actionIndex);
+            } else if (motionEvent->pointerCount == 2 && stdext::millis() - m_primaryDownTime <= PINCH_WINDOW) {
+                cancelPrimary();
+                beginPinch(motionEvent);
+            }
+            break;
+
+        case AMOTION_EVENT_ACTION_MOVE:
+            if (m_pinchState == PinchState::ACTIVE) {
+                if (motionEvent->pointerCount >= 2)
+                    updatePinch(motionEvent);
+            } else if (m_primaryPointer != NO_POINTER) {
+                for (uint32_t i = 0; i < motionEvent->pointerCount; ++i) {
+                    if (motionEvent->pointers[i].id == m_primaryPointer) {
+                        onNativeTouch(actionMasked, i, motionEvent);
+                        break;
+                    }
+                }
+            }
+            break;
+
+        case AMOTION_EVENT_ACTION_POINTER_UP:
+        case AMOTION_EVENT_ACTION_UP: {
+            const uint32_t index = actionMasked == AMOTION_EVENT_ACTION_UP ? 0 : actionIndex;
+            if (m_pinchState != PinchState::NONE) {
+                m_pinchState = actionMasked == AMOTION_EVENT_ACTION_UP ? PinchState::NONE : PinchState::WAITING_RELEASE;
+            } else if (motionEvent->pointers[index].id == m_primaryPointer) {
+                m_primaryPointer = NO_POINTER;
+                onNativeTouch(AMOTION_EVENT_ACTION_UP, index, motionEvent);
+            }
+            break;
+        }
+
+        case AMOTION_EVENT_ACTION_CANCEL:
+            cancelPrimary();
+            m_pinchState = PinchState::NONE;
+            break;
+
+        default:
+            break;
+    }
+}
+
 void AndroidWindow::processNativeInputEvents() {
     android_input_buffer* inputBuffer = android_app_swap_input_buffers(m_app);
 
@@ -525,33 +658,7 @@ void AndroidWindow::processNativeInputEvents() {
     if (inputBuffer->motionEventsCount != 0) {
         for (uint64_t i = 0; i < inputBuffer->motionEventsCount; ++i) {
             auto* motionEvent = &inputBuffer->motionEvents[i];
-            const int action = motionEvent->action;
-            const int actionMasked = action & AMOTION_EVENT_ACTION_MASK;
-            uint32_t pointerIndex = GAMEACTIVITY_MAX_NUM_POINTERS_IN_MOTION_EVENT;
-
-            switch (actionMasked) {
-                case AMOTION_EVENT_ACTION_UP:
-                case AMOTION_EVENT_ACTION_DOWN:
-                    pointerIndex = 0;
-                    break;
-                case AMOTION_EVENT_ACTION_POINTER_UP:
-                case AMOTION_EVENT_ACTION_POINTER_DOWN:
-                    pointerIndex = ((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
-                            >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
-                    break;
-                case AMOTION_EVENT_ACTION_MOVE: {
-                    for (uint32_t innerPointerIndex = 0; innerPointerIndex < motionEvent->pointerCount; innerPointerIndex++) {
-                        onNativeTouch(actionMasked, innerPointerIndex, motionEvent);
-                    }
-                    break;
-                }
-                default:
-                    break;
-            }
-
-            if (pointerIndex != GAMEACTIVITY_MAX_NUM_POINTERS_IN_MOTION_EVENT) {
-                onNativeTouch(actionMasked, pointerIndex, motionEvent);
-            }
+            handleMotionEvent(motionEvent);
         }
         android_app_clear_motion_events(inputBuffer);
     }

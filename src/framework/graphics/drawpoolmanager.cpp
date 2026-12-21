@@ -27,6 +27,7 @@
 #include "shadermanager.h"
 #include "textureatlas.h"
 #include <framework/core/configmanager.h>
+#include <framework/platform/platformwindow.h>
 
 thread_local static uint8_t CURRENT_POOL = static_cast<uint8_t>(DrawPoolType::LAST);
 
@@ -100,7 +101,10 @@ void DrawPoolManager::draw()
     }
 
     // Pools below blit into this texture instead of the backbuffer, then one shader covers the whole window.
-    const bool postProcess = m_screenShader && !m_size.isEmpty();
+    // The pinch magnifier uses the same path: the finished frame is drawn enlarged.
+    const float touchZoom = g_window.getTouchZoom();
+    const bool zoomed = touchZoom > 1.f;
+    const bool postProcess = (m_screenShader || zoomed) && !m_size.isEmpty();
     if (postProcess) {
         if (!m_screenFramebuffer) {
             m_screenFramebuffer = std::make_shared<FrameBuffer>();
@@ -109,6 +113,9 @@ void DrawPoolManager::draw()
             m_screenFramebuffer->disableBlend();
             m_screenFramebuffer->m_isScene = true;
         }
+
+        if (m_screenFramebuffer->m_smooth != zoomed)
+            m_screenFramebuffer->setSmooth(zoomed);
 
         if (!m_screenFramebuffer->isValid() || m_screenFramebuffer->getSize() != m_size)
             m_screenFramebuffer->resize(m_size);
@@ -125,10 +132,21 @@ void DrawPoolManager::draw()
         m_screenFramebuffer->release();
         g_painter->resetState();
         g_painter->setAlphaWriting(true);
-        g_painter->setShaderProgram(m_screenShader);
-        m_screenShader->bind();
-        m_screenShader->setUniformValue(ShaderManager::MAP_WALKOFFSET, 0.f, 0.f);
-        m_screenFramebuffer->draw(Rect(0, 0, m_size));
+        if (m_screenShader) {
+            g_painter->setShaderProgram(m_screenShader);
+            m_screenShader->bind();
+            m_screenShader->setUniformValue(ShaderManager::MAP_WALKOFFSET, 0.f, 0.f);
+        }
+
+        Rect src(0, 0, m_size);
+        if (zoomed) {
+            src = Rect(static_cast<int>(g_window.getTouchZoomX() * m_size.width()),
+                       static_cast<int>(g_window.getTouchZoomY() * m_size.height()),
+                       std::max<int>(1, static_cast<int>(m_size.width() / touchZoom)),
+                       std::max<int>(1, static_cast<int>(m_size.height() / touchZoom)));
+        }
+        m_screenFramebuffer->prepare(Rect(0, 0, m_size), src);
+        m_screenFramebuffer->draw();
         g_painter->resetShaderProgram();
     }
 }

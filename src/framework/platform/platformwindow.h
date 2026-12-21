@@ -107,6 +107,19 @@ public:
         onDisplayDensityChanged(v);
     }
 
+    // Screen magnifier (pinch). x/y are the top-left corner of the visible area, as a fraction of the screen.
+    float getTouchZoom() const { return m_touchZoom; }
+    float getTouchZoomX() const { return m_touchZoomX; }
+    float getTouchZoomY() const { return m_touchZoomY; }
+    void setTouchZoom(float zoom, float x, float y)
+    {
+        zoom = std::clamp(zoom, 1.f, MAX_TOUCH_ZOOM);
+        const float limit = 1.f - 1.f / zoom;
+        m_touchZoomX = std::clamp(x, 0.f, limit);
+        m_touchZoomY = std::clamp(y, 0.f, limit);
+        m_touchZoom = zoom;
+    }
+
     Size getUnmaximizedSize() { return m_unmaximizedSize; }
     Size getSize() { return m_size; }
     Size getMinimumSize() { return m_minimumSize; }
@@ -170,6 +183,11 @@ protected:
     bool m_maximized{ false };
     bool m_vsync{ false };
     float m_displayDensity{ DEFAULT_DISPLAY_DENSITY };
+
+    static constexpr float MAX_TOUCH_ZOOM = 4.f;
+    std::atomic<float> m_touchZoom{ 1.f };
+    std::atomic<float> m_touchZoomX{ 0.f };
+    std::atomic<float> m_touchZoomY{ 0.f };
 
     std::function<void()> m_onClose;
     OnResizeCallback m_onResize;
